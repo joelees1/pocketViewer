@@ -1,0 +1,211 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  background: #f8f6ef;
+  color: #222126;
+  font:
+    15px -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  margin: 0 auto;
+  padding: 22px 18px 60px;
+  max-width: 490px;
+}
+header,
+.row,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  justify-content: space-between;
+  margin-bottom: 19px;
+}
+h1 {
+  letter-spacing: -1.1px;
+  font-size: 24px;
+  margin: 0;
+}
+small,
+#state {
+  font: bold 11px monospace;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#state {
+  background: #e5dfef;
+  padding: 8px;
+  border-radius: 20px;
+}
+.device {
+  background: #222126;
+  border-radius: 21px;
+  padding: 13px;
+  box-shadow: 0 4px #aaa6a2;
+  margin-bottom: 16px;
+}
+canvas {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  image-rendering: auto;
+}
+button,
+select,
+input,
+textarea,
+.pick {
+  font: inherit;
+  color: inherit;
+  border: none;
+  border-radius: 13px;
+  background: white;
+  padding: 12px;
+  min-height: 44px;
+  min-width: 0;
+}
+button,
+.pick {
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active {
+  transform: scale(0.97);
+}
+button:disabled {
+  opacity: 0.55;
+}
+.row > * {
+  flex: 1;
+}
+.row {
+  margin: 10px 0;
+}
+nav {
+  gap: 3px;
+  background: #eae7df;
+  border-radius: 14px;
+  padding: 4px;
+}
+nav button {
+  flex: 1;
+  background: none;
+  padding: 5px;
+  font-size: 14px;
+}
+button.on {
+  background: #25232a;
+  color: white;
+}
+#send {
+  background: #bba3ff;
+  flex: 2;
+}
+#msg {
+  font-size: 13px;
+  color: #575260;
+  min-height: 18px;
+  text-align: center;
+  margin: 10px 0 17px;
+}
+textarea,
+.pick {
+  width: 100%;
+  display: block;
+  margin: 12px 0;
+  resize: vertical;
+}
+.pick {
+  text-align: center;
+  border: 1px dashed #999;
+}
+input[type="color"] {
+  width: 100%;
+  padding: 4px;
+}
+input[type="range"] {
+  width: 100%;
+  accent-color: #7751d3;
+}
+label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+label > * {
+  margin-top: 5px;
+}
+section,
+details {
+  margin-top: 18px;
+}
+summary {
+  cursor: pointer;
+  font-weight: bold;
+  padding: 14px 0;
+  border-top: 1px solid #d9d6cc;
+}
+#shelf {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+#shelf button {
+  padding: 4px;
+}
+img {
+  display: block;
+  width: 100%;
+  border-radius: 9px;
+}
+#shelf button.chosen {
+  outline: 3px solid #9771ed;
+}
+p {
+  font-size: 14px;
+  line-height: 1.45;
+}
+select {
+  width: 100%;
+}
+[hidden] {
+  display: none !important;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.grid button {
+  font-size: 14px;
+  padding: 6px 2px;
+}
+input:not([type="checkbox"]) {
+  width: 100%;
+  font-size: 16px;
+}
+#options:not(:empty) {
+  margin-bottom: 12px;
+}
+#options p {
+  font-size: 13px;
+  margin: 6px 0;
+}
+select,
+textarea {
+  font-size: 16px;
+}
+.row label {
+  min-width: 0;
+}
+#controls {
+  margin-top: 8px;
+}
+#options select {
+  max-width: 50%;
+}
