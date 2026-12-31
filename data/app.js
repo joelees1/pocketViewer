@@ -84,6 +84,23 @@ function editorSections() {
           </label>
         </div>
       </section>`;
+  } else if (activePrimary == "Bounce") {
+    message = `
+      <section class="editor-section">
+        <h2>Bounce</h2>
+        <label class="field">
+          <span>Text</span>
+          <input id="bounce-text" maxlength="15" aria-label="Bounce text" />
+        </label>
+        <label class="field">
+          <span>Speed</span>
+          <select id="bounce-speed" aria-label="Bounce speed">
+            <option value="10000">Slow</option>
+            <option value="6000">Normal</option>
+            <option value="3000">Fast</option>
+          </select>
+        </label>
+      </section>`;
   } else if (activePrimary == "Marquee" && mode == "Draw") {
     message = `
       <section class="editor-section">
@@ -307,6 +324,18 @@ function wireEditorControls() {
       render(0);
     };
   }
+  for (let [id, preference, fallback] of [
+    ["bounce-text", "bounceText", "25!"],
+    ["bounce-speed", "bounceSpeed", "3000"],
+  ]) {
+    let element = $(id);
+    if (!element) continue;
+    element.value = prefs2[preference] ?? fallback;
+    element.oninput = () => {
+      persistPreference(preference, element.value);
+      render(0);
+    };
+  }
   if ($("motion")) $("motion").disabled = mode == "Loops";
   if ($("show-overlay")) {
     $("show-overlay").checked = prefs2.showOverlay != "false";
@@ -458,7 +487,7 @@ function strip(x) {
   for (let n = 0; n < 2; n++)
     drawMarqueeLine(line, n * w - x + 28, 85, w - 56, false);
 }
-function scene(i, textOffset) {
+function scene(i, textOffset, animationTime = performance.now()) {
   let f = i / 24,
     pink = "#ff6996",
     gold = "#ffdc61",
@@ -481,16 +510,26 @@ function scene(i, textOffset) {
     );
   } else if (theme == "Bounce") {
     rect(0, 0, 320, 170, "#020205");
-    let x = 218 * triangle(f),
-      y = 116 * triangle(f * 2 + 0.25),
+    let duration = Number($("bounce-speed")?.value) || 3000,
+      phase = (animationTime % duration) / duration,
+      text = $("bounce-text")?.value || " ",
+      textWidth;
+    g.save();
+    g.font = "900 42px Arial";
+    textWidth = g.measureText(text).width;
+    g.restore();
+    let size = Math.min(42, (250 * 42) / Math.max(1, textWidth)),
+      objectWidth = Math.max(50, Math.min(280, (textWidth * size) / 42 + 24)),
+      x = (320 - objectWidth) * triangle(phase),
+      y = 120 * triangle(phase * 2 + 0.25),
       cl = [mint, pink, gold, "#8973ff", "#47ceff", "#ff7244"][
         [0, 3, 9, 12, 15, 21].filter((k) => i >= k).length - 1
       ];
     g.save();
-    g.translate(x + 51, y + 25);
+    g.translate(x + objectWidth / 2, y + 25);
     g.transform(1, 0, -0.25, 1, 0, 0);
-    word("HI!", 0, -5, 42, cl, 94, "Arial");
-    oval(0, 19, 46, 7, cl);
+    word(text, 0, -5, size, cl, objectWidth - 16, "Arial");
+    oval(0, 19, objectWidth / 2, 7, cl);
     oval(0, 19, 10, 2.6, "black");
     g.restore();
   }
@@ -641,8 +680,8 @@ function drawText(withShadow = false) {
   }
   g.restore();
 }
-function render(i, textOffset) {
-  let a = (i * Math.PI) / 12,
+function render(i, textOffset, animationTime = performance.now()) {
+  let a = (animationTime % 3000) * (Math.PI / 1500),
     ink = $("ink")?.value ?? "#ffe7b0",
     bg = $("bg")?.value ?? "#3822a4",
     m = $("motion")?.value ?? "Still",
@@ -654,7 +693,7 @@ function render(i, textOffset) {
     (activePrimary == "Marquee" && mode == "Text" && m == "Scroll")
   ) {
     g.save();
-    scene(i, textOffset);
+    scene(i, textOffset, animationTime);
     g.restore();
     return;
   }
@@ -668,7 +707,8 @@ function render(i, textOffset) {
   g.save();
   if (m == "Float") g.translate(0, Math.round(Math.sin(a) * 10));
   if (m == "Blink" && i >= 12) g.globalAlpha = 0.25;
-  if (m == "Scroll") g.translate(-Math.round((i * 320) / 24), 0);
+  if (m == "Scroll")
+    g.translate(-Math.round(((animationTime % 3000) * 320) / 3000), 0);
   for (let repeat = 0; repeat < (m == "Scroll" ? 2 : 1); repeat++) {
     if (mode == "Text") {
       if (!hasMedia || $("show-overlay").checked) drawText(hasMedia);
@@ -742,7 +782,7 @@ $("remove").onclick = () => {
     shelf();
   }
 };
-function pack() {
+function pack(mask = false) {
   dg.drawImage(c, 0, 0, 320, 170);
   let p = dg.getImageData(0, 0, 320, 170).data,
     out = new Uint16Array(54400),
@@ -750,8 +790,12 @@ function pack() {
   for (let i = 0; i < 54400; i++) {
     let j = i * 4,
       d = (319 - (i % 320)) * 170 + Math.floor(i / 320);
+    let red = p[j],
+      green = p[j + 1],
+      blue = p[j + 2];
+    if (mask) red = green = blue = Math.max(red, green, blue);
     out[flip ? 54399 - d : d] =
-      ((p[j] >> 3) << 11) | ((p[j + 1] >> 2) << 5) | (p[j + 2] >> 3);
+      ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3);
   }
   return out;
 }
@@ -784,6 +828,8 @@ function send(slides) {
   if (slides && (!items.length || items.some((im) => !im.naturalWidth)))
     return note("Wait for saved images to load before sending.");
   let frames = [],
+    bounce = !slides && activePrimary == "Bounce",
+    bounceDuration = Number($("bounce-speed")?.value) || 3000,
     ticker =
       !slides &&
       activePrimary == "Marquee" &&
@@ -796,7 +842,10 @@ function send(slides) {
       ticker &&
       !videoTicker &&
       (!mediaTicker || $("show-overlay").checked);
-  if (mediaTicker) {
+  if (bounce) {
+    render(6, undefined, bounceDuration / 4);
+    frames.push(pack(true));
+  } else if (mediaTicker) {
     drawMediaFrame(0);
     if (scrollingTicker) {
       rect(0, 0, 320, 170, "#03071155");
@@ -850,9 +899,11 @@ function send(slides) {
           "&reverse=" +
           Number($("flip").checked) +
           "&"
-        : "") +
+        : bounce
+          ? "bounce=1&flip=" + Number($("flip").checked) + "&"
+          : "") +
       "ms=" +
-      (slides ? $("delay").value : 125),
+      (slides ? $("delay").value : bounce ? bounceDuration : 125),
     data,
     "Playing on your LILYGO · You can lock your phone",
   );
@@ -881,12 +932,12 @@ render(0);
 let prev = -1;
 function animate(t) {
   let tick = Math.floor(t / 125),
-    smoothMarquee =
+    smoothMotion =
       activePrimary == "Marquee" &&
-      mode == "Text" &&
-      $("motion").value == "Scroll";
-  if (prev != tick || mode == "Loops" || smoothMarquee) {
-    render(tick % 24);
+      mode != "Saved" &&
+      ["Scroll", "Float"].includes($("motion").value);
+  if (prev != tick || mode == "Loops" || smoothMotion) {
+    render(tick % 24, undefined, t);
     prev = tick;
   }
   requestAnimationFrame(animate);
