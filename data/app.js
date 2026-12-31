@@ -3,7 +3,16 @@ const $ = (id) => document.getElementById(id),
   g = c.getContext("2d", { willReadFrequently: true }),
   key = window.POCKET_CONFIG?.key || "@KEY@",
   demo = key.startsWith("@"),
-  note = (t) => ($("msg").textContent = t);
+  note = (text) => {
+    const [title, ...details] = text.split(". ");
+    $("msg-title").textContent = title.replace(/\.$/, "");
+    $("msg-detail").textContent = details.join(". ");
+    $("msg").classList.toggle(
+      "is-info",
+      !/\b(failed|could not|storage full|unable)\b/i.test(text),
+    );
+    $("msg").hidden = !text;
+  };
 g.scale(3, 3);
 g.imageSmoothingQuality = "high";
 const down = document.createElement("canvas");
@@ -18,7 +27,9 @@ const canvas = () => {
   a.getContext("2d").scale(3, 3);
   return a;
 };
-let mode,
+let mode = "Text",
+  activePrimary = "Marquee",
+  marqueeMode = "Text",
   photo = null,
   clip = [],
   drawing = canvas(),
@@ -26,97 +37,318 @@ let mode,
   items = [],
   busy = false,
   loading = false;
-const modes = ["Loops", "Text", "Media", "Draw", "Saved"];
-const themes = ["Marquee", "Bounce"];
+const primaryModes = ["Marquee", "Bounce", "Saved"];
+const contentModes = [
+  ["Text", "Text"],
+  ["Draw", "Draw"],
+];
 let theme = "Marquee",
   prefs2 = {};
 try {
   prefs2 = JSON.parse(localStorage.getItem("myDesign") || "{}");
 } catch {}
-function choose(t) {
-  theme = t;
-  $("motion").parentElement.parentElement.hidden = t != "Marquee";
-  $("controls").innerHTML = '<div id="options"></div><div class="grid"></div>';
-  let grid = $("controls").lastChild;
-  for (let n of themes) {
-    let b = document.createElement("button");
-    b.textContent = n;
-    b.className = t == n ? "on" : "";
-    b.onclick = () => choose(n);
-    grid.append(b);
+function persistPreference(id, value) {
+  prefs2[id] = value;
+  try {
+    localStorage.setItem("myDesign", JSON.stringify(prefs2));
+  } catch {}
+}
+function editorSections() {
+  let message = "";
+  if (activePrimary == "Marquee" && mode == "Text") {
+    message = `
+      <section class="editor-section">
+        <h2>Message</h2>
+        <label class="field">
+          <span>Text</span>
+          <input id="words" maxlength="120" aria-label="Message" />
+        </label>
+        <div class="field-grid">
+          <label class="field">
+            <span>Text size</span>
+            <select id="size" aria-label="Text size">
+              <option value="36">Small</option>
+              <option value="54">Medium</option>
+              <option value="78">Large</option>
+              <option value="104">Extra large</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Typeface</span>
+            <select id="font" aria-label="Typeface">
+              <option value="round">Soft Bold</option>
+              <option value="system-ui">System</option>
+              <option value="monospace">Monospace</option>
+              <option value="serif">Serif</option>
+            </select>
+          </label>
+        </div>
+      </section>`;
+  } else if (activePrimary == "Marquee" && mode == "Draw") {
+    message = `
+      <section class="editor-section">
+        <h2>Drawing</h2>
+        <div class="field-grid">
+          <label class="field">
+            <span>Brush size</span>
+            <input type="range" id="brush" min="1" max="32" value="7" />
+          </label>
+          <button id="clear" class="button-secondary" type="button">Clear</button>
+        </div>
+        <p class="helper-text">Draw directly on the display preview.</p>
+      </section>`;
+  } else if (activePrimary == "Saved") {
+    message = '<p class="helper-text">Choose a saved screen below or save the current design.</p>';
   }
-  let box = $("options");
-  box.innerHTML =
-    {
-      Marquee:
-        '<label>Scrolling message<input id="say" maxlength=100></label><div class=row><select aria-label="Message" id="phrases"><option value="">Quick messages</option><option>do not disturb ✦</option><option>I AM ONLINE ♥</option><option>ask me about my hair clip</option></select><select aria-label="Speed" id="speed"><option value=45>Slow</option><option value=80>Medium</option><option value=125>Fast</option></select></div>',
-    }[t] || "";
-  let defaults = { say: "hello, world! ♥", speed: "80" };
-  for (let el of box.querySelectorAll("input,select")) {
-    if (el.id == "phrases") {
-      el.onchange = () => {
-        if (el.value) {
-          $("say").value = el.value;
-          $("say").oninput();
+
+  let mediaSection = "";
+  if (activePrimary == "Marquee" && (photo || clip.length)) {
+    mediaSection = `
+      <div class="section-divider"></div>
+      <section class="editor-section">
+        <h2>Media</h2>
+        <div class="field-grid">
+          <button id="fit" class="button-secondary" type="button">Fit</button>
+          <button id="fill" class="button-secondary" type="button">Fill</button>
+        </div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Left / right</span>
+            <input id="x" type="range" min="0" max="100" value="50" />
+          </label>
+          <label class="field">
+            <span>Up / down</span>
+            <input id="y" type="range" min="0" max="100" value="50" />
+          </label>
+        </div>
+        <label class="check-field">
+          <input id="show-overlay" type="checkbox" checked />
+          <span>Show text over media</span>
+        </label>
+        ${
+          mode == "Text"
+            ? ""
+            : `
+              <label class="field">
+                <span>Overlay text</span>
+                <input id="words" maxlength="120" aria-label="Overlay text" />
+              </label>
+              <div class="field-grid">
+                <label class="field">
+                  <span>Text size</span>
+                  <select id="size" aria-label="Overlay text size">
+                    <option value="36">Small</option>
+                    <option value="54">Medium</option>
+                    <option value="78">Large</option>
+                    <option value="104">Extra large</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Typeface</span>
+                  <select id="font" aria-label="Overlay typeface">
+                    <option value="round">Soft Bold</option>
+                    <option value="system-ui">System</option>
+                    <option value="monospace">Monospace</option>
+                    <option value="serif">Serif</option>
+                  </select>
+                </label>
+              </div>`
         }
-      };
-      continue;
+        <p class="helper-text">Videos become silent 24-frame loops up to 3 seconds.</p>
+        <button id="removeMedia" class="button-tertiary" type="button">Remove media</button>
+      </section>`;
+  }
+
+  return `
+    ${message}
+    ${message && !mediaSection ? '<div class="section-divider"></div>' : ""}
+    ${mediaSection}
+    ${mediaSection ? '<div class="section-divider"></div>' : ""}
+    ${
+      activePrimary != "Bounce"
+        ? `<section class="editor-section">
+            <h2>Playback</h2>
+            <label class="field">
+              <span>Motion</span>
+              <select id="motion" aria-label="Motion">
+                <option>Still</option>
+                <option>Float</option>
+                <option>Scroll</option>
+                <option>Blink</option>
+              </select>
+            </label>
+            ${
+              activePrimary == "Marquee" &&
+              mode == "Text" &&
+              prefs2.motion == "Scroll"
+                ? `<label class="field">
+                    <span>Scroll speed</span>
+                    <select id="speed" aria-label="Scroll speed">
+                      <option value="45">Slow</option>
+                      <option value="80">Medium</option>
+                      <option value="125">Fast</option>
+                    </select>
+                  </label>`
+                : ""
+            }
+          </section>
+          <div class="section-divider"></div>`
+        : ""
     }
-    el.value = prefs2[el.id] ?? defaults[el.id];
-    el.oninput = () => {
-      prefs2[el.id] = el.value;
-      try {
-        localStorage.setItem("myDesign", JSON.stringify(prefs2));
-      } catch {}
-      render(0);
-    };
+    ${
+      activePrimary != "Bounce"
+        ? `<section class="editor-section">
+            <h2>Appearance</h2>
+            <div class="field-grid">
+              <label class="field">
+                <span>Ink</span>
+                <span class="color-control">
+                  <input type="color" id="ink" value="#ffe7b0" />
+                  <output id="ink-value" for="ink">#FFE7B0</output>
+                </span>
+              </label>
+              <label class="field">
+                <span>Background</span>
+                <span class="color-control">
+                  <input type="color" id="bg" value="#3822a4" />
+                  <output id="bg-value" for="bg">#3822A4</output>
+                </span>
+              </label>
+            </div>
+            ${
+              activePrimary == "Marquee"
+                ? `<label class="photo-upload">
+                    <img src="/assets/photo.svg" alt="" />
+                    <span>${photo || clip.length ? "Replace photo or video" : "Add a photo or video"}</span>
+                    <input hidden type="file" accept="image/*,video/*" id="wall" />
+                  </label>`
+                : ""
+            }
+          </section>`
+        : ""
+    }
+  `;
+}
+function renderEditor() {
+  $("tabs").innerHTML = primaryModes
+    .map(
+      (name) =>
+        `<button type="button" role="tab" aria-selected="${name == activePrimary}" data-primary="${name}">${name}</button>`,
+    )
+    .join("");
+  for (let button of $("tabs").children)
+    button.onclick = () => selectPrimary(button.dataset.primary);
+
+  $("subtabs").hidden = activePrimary != "Marquee";
+  $("subtabs").innerHTML =
+    activePrimary == "Marquee"
+      ? contentModes
+          .map(
+            ([id, label]) =>
+              `<button type="button" role="tab" aria-selected="${id == mode}" data-mode="${id}">${label}</button>`,
+          )
+          .join("")
+      : "";
+  for (let button of $("subtabs").children)
+    button.onclick = () => selectContentMode(button.dataset.mode);
+
+  $("controls").innerHTML = editorSections();
+  wireEditorControls();
+}
+function selectPrimary(name) {
+  if (loading) return;
+  activePrimary = name;
+  if (name == "Marquee") {
+    mode = marqueeMode;
+    theme = "Marquee";
+  } else if (name == "Bounce") {
+    mode = "Loops";
+    theme = "Bounce";
+  } else {
+    mode = "Saved";
   }
-  if (t == "Marquee") {
-    box.insertAdjacentHTML(
-      "beforeend",
-      '<label class="pick">＋ Add a background photo<input hidden type=file accept="image/*" id=wall></label><button id=resetPhoto>Remove photo</button>',
-    );
-    const reflect = () => {
-      $("resetPhoto").hidden = !backdrop;
-      $("motion").parentElement.parentElement.hidden = !!backdrop;
-      render(0);
-    };
-    $("resetPhoto").onclick = () => {
-      backdrop = null;
-      $("wall").value = "";
-      reflect();
-    };
-    $("wall").onchange = async () => {
-      let file = $("wall").files[0];
-      if (!file || loading) return;
-      let url = URL.createObjectURL(file),
-        img = new Image();
-      loading = true;
-      try {
-        img.src = url;
-        await img.decode();
-        backdrop = canvas();
-        place(
-          backdrop.getContext("2d"),
-          img,
-          img.width,
-          img.height,
-          true,
-          0.5,
-          0.5,
-        );
-        reflect();
-        note("Photo added.");
-      } catch {
-        note("Try a JPEG or PNG.");
-      } finally {
-        URL.revokeObjectURL(url);
-        loading = false;
-      }
-    };
-    reflect();
-  }
+  renderEditor();
+  c.style.touchAction = mode == "Draw" ? "none" : "auto";
   render(0);
+}
+function selectContentMode(name) {
+  if (loading) return;
+  activePrimary = "Marquee";
+  marqueeMode = name;
+  mode = name;
+  theme = "Marquee";
+  renderEditor();
+  c.style.touchAction = mode == "Draw" ? "none" : "auto";
+  render(0);
+}
+function wireEditorControls() {
+  const defaults = {
+    speed: "80",
+    words: prefs2.say ?? "ask",
+    size: "54",
+    font: "round",
+    ink: "#ffe7b0",
+    bg: "#3822a4",
+    motion: "Still",
+  };
+  for (let id of ["speed", "words", "size", "font", "ink", "bg", "motion"]) {
+    let element = $(id);
+    if (!element) continue;
+    element.value = prefs2[id] ?? defaults[id];
+    if (id == "ink" || id == "bg")
+      $(`${id}-value`).textContent = element.value.toUpperCase();
+    element.oninput = () => {
+      persistPreference(id, element.value);
+      if (id == "words" || id == "size" || id == "font") cachedLine = null;
+      if (id == "motion" && activePrimary == "Marquee" && mode == "Text")
+        renderEditor();
+      if (id == "ink" || id == "bg")
+        $(`${id}-value`).textContent = element.value.toUpperCase();
+      render(0);
+    };
+  }
+  if ($("motion")) $("motion").disabled = mode == "Loops";
+  if ($("show-overlay")) {
+    $("show-overlay").checked = prefs2.showOverlay != "false";
+    $("show-overlay").onchange = () => {
+      persistPreference("showOverlay", String($("show-overlay").checked));
+      render(0);
+    };
+  }
+  if ($("wall")) $("wall").onchange = loadMedia;
+  if ($("clear"))
+    $("clear").onclick = () => {
+      drawing = canvas();
+      render(0);
+    };
+  if ($("fit") && $("fill")) {
+    let fit = prefs2.fit == "true";
+    $("fit").classList.toggle("on", fit);
+    $("fill").classList.toggle("on", !fit);
+    for (let id of ["fit", "fill"])
+      $(id).onclick = () => {
+        persistPreference("fit", String(id == "fit"));
+        $("fit").classList.toggle("on", id == "fit");
+        $("fill").classList.toggle("on", id == "fill");
+        render(0);
+      };
+  }
+  for (let id of ["x", "y", "brush"]) {
+    if ($(id)) {
+      $(id).value = prefs2[id] ?? $(id).value;
+      $(id).oninput = () => {
+        persistPreference(id, $(id).value);
+        render(0);
+      };
+    }
+  }
+  if ($("removeMedia"))
+    $("removeMedia").onclick = () => {
+      photo = null;
+      clip = [];
+      renderEditor();
+      render(0);
+    };
 }
 function rect(x, y, w, h, c) {
   g.fillStyle = c;
@@ -126,13 +358,6 @@ function oval(x, y, w, h, c) {
   g.fillStyle = c;
   g.beginPath();
   g.ellipse(x, y, w, h, 0, 0, 7);
-  g.fill();
-}
-function poly(c, ...p) {
-  g.fillStyle = c;
-  g.beginPath();
-  for (let j = 0; j < p.length; j += 2) g.lineTo(p[j], p[j + 1]);
-  g.closePath();
   g.fill();
 }
 function word(s, x, y, size, color, width = 315, font = "system-ui") {
@@ -183,21 +408,45 @@ function softDraw(line, x, y, limit, center) {
   }
   g.restore();
 }
-let backdrop = null;
-function photoBase() {
-  g.drawImage(backdrop, 0, 0, 320, 170);
-  rect(0, 0, 320, 170, "#03071155");
+function drawMarqueeLine(line, x, y, limit, center) {
+  if (line.runs) {
+    softDraw(line, x, y, limit, center);
+    return;
+  }
+  g.save();
+  g.font = line.font;
+  g.textAlign = center ? "center" : "left";
+  g.textBaseline = "middle";
+  g.fillText(line.str, x, y, limit);
+  g.restore();
 }
 function photoWords(offset) {
-  let line = softLine($("say").value || "♥", 56);
+  let line = marquee()[0];
   g.fillStyle = "#fff";
   for (let j = 0; j < 2; j++)
-    softDraw(line, 160 - offset + 320 * j, 85, 286, true);
+    drawMarqueeLine(line, 160 - offset + 320 * j, 85, 286, true);
 }
 let cachedLine;
 function marquee() {
-  let str = $("say").value || "♥";
-  if (cachedLine?.str !== str) cachedLine = { str, ...softLine(str, 66) };
+  let str = $("words").value || "♥",
+    size = Number($("size").value),
+    typeface = $("font").value;
+  if (
+    cachedLine?.str !== str ||
+    cachedLine.size !== size ||
+    cachedLine.typeface !== typeface
+  ) {
+    if (typeface == "round") {
+      cachedLine = { str, size, typeface, ...softLine(str, size) };
+    } else {
+      let font = `800 ${size}px ${typeface}`;
+      g.save();
+      g.font = font;
+      let width = g.measureText(str).width;
+      g.restore();
+      cachedLine = { str, size, typeface, font, width };
+    }
+  }
   return [
     cachedLine,
     Math.min(2560, Math.ceil((cachedLine.width + 60) / 320) * 320),
@@ -206,22 +455,24 @@ function marquee() {
 function strip(x) {
   let [line, w] = marquee();
   g.fillStyle = $("ink").value;
-  for (let n = 0; n < 2; n++) softDraw(line, n * w - x + 28, 85, w - 56, false);
+  for (let n = 0; n < 2; n++)
+    drawMarqueeLine(line, n * w - x + 28, 85, w - 56, false);
 }
-function scene(i, a) {
+function scene(i, textOffset) {
   let f = i / 24,
-    si = Math.sin(a),
-    white = "#fff6dc",
     pink = "#ff6996",
     gold = "#ffdc61",
-    mint = "#6affbd",
-    night = "#090c20";
+    mint = "#6affbd";
   if (theme == "Marquee") {
-    if (backdrop) {
-      photoBase();
-      photoWords(
-        Math.floor((performance.now() * Number($("speed").value)) / 1000) % 320,
-      );
+    if (photo || clip.length) {
+      drawMediaFrame(i);
+      rect(0, 0, 320, 170, "#03071155");
+      if ($("show-overlay").checked)
+        photoWords(
+          textOffset ??
+            Math.floor((performance.now() * Number($("speed").value)) / 1000) %
+              320,
+        );
       return;
     }
     let w = marquee()[1];
@@ -245,43 +496,21 @@ function scene(i, a) {
   }
 }
 
-function tab(name) {
-  if (loading) return;
-  mode = name;
-  $("tabs").innerHTML = modes
-    .map(
-      (n) =>
-        '<button class="' + (n == mode ? "on" : "") + '">' + n + "</button>",
-    )
-    .join("");
-  for (let b of $("tabs").children) b.onclick = () => tab(b.textContent);
-  $("controls").innerHTML = {
-    Loops: "",
-    Text: '<textarea id=words rows=2 maxlength=120 aria-label="Message">hello, world!</textarea><div class=row><select id=font aria-label=Typeface><option value="round">Soft Bold</option><option value="system-ui">System</option><option>monospace</option><option>serif</option></select><label>Size<input id=size type=range min=10 max=120 value=54></label></div>',
-    Media:
-      '<label class=pick>＋ Choose photo or video<input hidden type=file accept="image/*,video/*" id=file></label><div class=row><button id=fit>Fit</button><button id=fill class=on>Fill</button></div><div class=row><label>Left / right<input id=x type=range value=50></label><label>Up / down<input id=y type=range value=50></label></div><p>Up to 3 seconds become a silent 24-frame, 3-second loop. Choose a photo for adjustable cropping.</p>',
-    Draw: "<div class=row><label>Brush size<input type=range id=brush min=1 max=32 value=7></label><button id=clear>Clear</button></div><p>Draw directly on the display preview.</p>",
-    Saved:
-      "<p>Tap a saved screen below. Each save captures one still frame. Slides play in the order saved.</p>",
-  }[mode];
-  $("motion").value = "Still";
-  $("motion").disabled = mode == "Loops";
-  c.style.touchAction = mode == "Draw" ? "none" : "auto";
-  if (mode == "Loops") choose(theme);
-  else $("motion").parentElement.parentElement.hidden = false;
-  if (mode == "Draw") $("clear").onclick = () => (drawing = canvas());
-  if (mode == "Media") {
-    $("file").onchange = loadMedia;
-    for (let id of ["fit", "fill"])
-      $(id).onclick = () => {
-        $("fit").className = id == "fit" ? "on" : "";
-        $("fill").className = id == "fill" ? "on" : "";
-      };
-  }
-}
 function place(ctx, img, w, h, fill, x, y) {
   let s = (fill ? Math.max : Math.min)(320 / w, 170 / h);
   ctx.drawImage(img, (320 - w * s) * x, (170 - h * s) * y, w * s, h * s);
+}
+function drawMediaFrame(i) {
+  let frame = photo || clip[i % clip.length];
+  place(
+    g,
+    frame,
+    frame.width,
+    frame.height,
+    $("fill").classList.contains("on"),
+    $("x").value / 100,
+    $("y").value / 100,
+  );
 }
 const waitFor = (el, event) =>
   new Promise((resolve, reject) => {
@@ -296,7 +525,7 @@ const waitFor = (el, event) =>
     };
   });
 async function loadMedia() {
-  let f = $("file").files[0];
+  let f = $("wall").files[0];
   if (!f || loading) return;
   photo = null;
   clip = [];
@@ -313,6 +542,7 @@ async function loadMedia() {
       v.src = url;
       v.load();
       await ready;
+      if (!v.videoWidth || !v.videoHeight) throw Error();
       let frames = [];
       for (let i = 0; i < 24; i++) {
         let t = (Math.min(3, v.duration) * i) / 24;
@@ -321,17 +551,14 @@ async function loadMedia() {
           v.currentTime = t;
           await done;
         }
-        let a = canvas();
-        place(
-          a.getContext("2d"),
-          v,
-          v.videoWidth,
-          v.videoHeight,
-          true,
-          0.5,
-          0.5,
-        );
-        frames.push(a);
+        let scale = Math.min(320 / v.videoWidth, 170 / v.videoHeight),
+          frame = document.createElement("canvas");
+        frame.width = Math.max(1, Math.round(v.videoWidth * scale));
+        frame.height = Math.max(1, Math.round(v.videoHeight * scale));
+        let frameContext = frame.getContext("2d");
+        if (!frameContext) throw Error();
+        frameContext.drawImage(v, 0, 0, frame.width, frame.height);
+        frames.push(frame);
       }
       clip = frames;
       photo = null;
@@ -350,6 +577,8 @@ async function loadMedia() {
   } finally {
     URL.revokeObjectURL(url);
     loading = false;
+    renderEditor();
+    render(0);
   }
 }
 let last = null;
@@ -380,67 +609,78 @@ c.onpointermove = (e) => {
   last = p;
 };
 c.onlostpointercapture = () => (last = null);
-function render(i) {
+function drawText(withShadow = false) {
+  let lines = $("words").value.split("\n"),
+    size = Math.min(+$("size").value, 145 / lines.length);
+  g.save();
+  if (withShadow) {
+    g.shadowColor = "rgba(0, 0, 0, 0.85)";
+    g.shadowBlur = 3;
+    g.shadowOffsetX = 1;
+    g.shadowOffsetY = 1;
+  }
+  if ($("font").value == "round") {
+    lines.forEach((line, index) =>
+      softDraw(
+        softLine(line, size),
+        160,
+        85 + (index - (lines.length - 1) / 2) * size,
+        306,
+        true,
+      ),
+    );
+  } else {
+    g.font = "800 " + size + "px " + $("font").value;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    lines.forEach((line, index) => {
+      let y = 85 + (index - (lines.length - 1) / 2) * size;
+      if (withShadow) g.strokeText(line, 160, y, 306);
+      g.fillText(line, 160, y, 306);
+    });
+  }
+  g.restore();
+}
+function render(i, textOffset) {
   let a = (i * Math.PI) / 12,
-    ink = $("ink").value,
-    bg = $("bg").value,
-    m = $("motion").value;
+    ink = $("ink")?.value ?? "#ffe7b0",
+    bg = $("bg")?.value ?? "#3822a4",
+    m = $("motion")?.value ?? "Still",
+    hasMedia = Boolean(photo || clip.length);
   g.fillStyle = bg;
   g.fillRect(0, 0, 320, 170);
+  if (
+    mode == "Loops" ||
+    (activePrimary == "Marquee" && mode == "Text" && m == "Scroll")
+  ) {
+    g.save();
+    scene(i, textOffset);
+    g.restore();
+    return;
+  }
+  if (
+    activePrimary == "Marquee" &&
+    mode != "Saved" &&
+    hasMedia
+  )
+    drawMediaFrame(i);
   g.fillStyle = ink;
   g.save();
   if (m == "Float") g.translate(0, Math.round(Math.sin(a) * 10));
   if (m == "Blink" && i >= 12) g.globalAlpha = 0.25;
   if (m == "Scroll") g.translate(-Math.round((i * 320) / 24), 0);
   for (let repeat = 0; repeat < (m == "Scroll" ? 2 : 1); repeat++) {
-    if (mode == "Loops") {
-      scene(i, a);
-      g.restore();
-      return;
-    } else if (mode == "Text") {
-      let lines = $("words").value.split("\n"),
-        size = Math.min(+$("size").value, 145 / lines.length);
-      if ($("font").value == "round") {
-        lines.forEach((s, j) =>
-          softDraw(
-            softLine(s, size),
-            160,
-            85 + (j - (lines.length - 1) / 2) * size,
-            306,
-            true,
-          ),
-        );
-      } else {
-        g.font = "800 " + size + "px " + $("font").value;
-        g.textAlign = "center";
-        g.textBaseline = "middle";
-        lines.forEach((s, j) =>
-          g.fillText(s, 160, 85 + (j - (lines.length - 1) / 2) * size, 306),
-        );
-      }
-    } else if (mode == "Draw") g.drawImage(drawing, 0, 0, 320, 170);
-    else if (mode == "Saved" && items[selected])
+    if (mode == "Text") {
+      if (!hasMedia || $("show-overlay").checked) drawText(hasMedia);
+    } else if (mode == "Draw") {
+      g.drawImage(drawing, 0, 0, 320, 170);
+      if (hasMedia && $("show-overlay").checked) drawText(true);
+    } else if (mode == "Saved" && items[selected]) {
       g.drawImage(items[selected], 0, 0, 320, 170);
-    else if (mode == "Media" && photo)
-      place(
-        g,
-        photo,
-        photo.width,
-        photo.height,
-        $("fill").className == "on",
-        $("x").value / 100,
-        $("y").value / 100,
-      );
-    else if (mode == "Media" && clip.length)
-      g.drawImage(clip[i], 0, 0, 320, 170);
-    else {
+    } else {
       g.font = "bold 18px system-ui";
       g.textAlign = "center";
-      g.fillText(
-        mode == "Saved" ? "Choose a saved screen" : "Choose a photo or video",
-        160,
-        85,
-      );
+      g.fillText("Choose a saved screen", 160, 85);
     }
     g.translate(320, 0);
   }
@@ -455,12 +695,13 @@ function shelf(write = true) {
     im.alt = "Screen " + (j + 1);
     b.onclick = () => {
       selected = j;
-      tab("Saved");
+      selectPrimary("Saved");
       shelf(false);
     };
     $("shelf").append(b);
   });
-  $("hint").hidden = items.length > 0;
+  $("empty-state").hidden = items.length > 0;
+  $("saved-count").textContent = `${items.length} saved`;
   $("actions").hidden = !items.length;
   $("remove").disabled = selected < 0;
   if (write)
@@ -476,7 +717,6 @@ function shelf(write = true) {
 function ready() {
   if (
     loading ||
-    (mode == "Media" && !photo && !clip.length) ||
     (mode == "Saved" && !items[selected])
   ) {
     note("Choose a screen or wait for media to load.");
@@ -516,7 +756,6 @@ function pack() {
   return out;
 }
 async function post(url, body, success) {
-  if (demo) return note("Preview only");
   if (busy) return;
   busy = true;
   note("Sending…");
@@ -533,7 +772,7 @@ async function post(url, body, success) {
     if (!r.ok || (await r.text()) != "ok") throw Error();
     note(success);
   } catch {
-    note("Send failed. Check Pocket Studio Wi-Fi and reload.");
+    note("Send failed. Check Pocket Viewer Wi-Fi and reload.");
   } finally {
     clearTimeout(t);
     busy = false;
@@ -545,14 +784,37 @@ function send(slides) {
   if (slides && (!items.length || items.some((im) => !im.naturalWidth)))
     return note("Wait for saved images to load before sending.");
   let frames = [],
-    ticker = !slides && mode == "Loops" && theme == "Marquee";
-  if (ticker && backdrop) {
-    photoBase();
-    frames.push(pack());
-    rect(0, 0, 320, 170, "black");
-    photoWords(0);
-    frames.push(pack());
-    render(0);
+    ticker =
+      !slides &&
+      activePrimary == "Marquee" &&
+      mode == "Text" &&
+      theme == "Marquee" &&
+      $("motion").value == "Scroll",
+    mediaTicker = ticker && Boolean(photo),
+    videoTicker = ticker && !photo && Boolean(clip.length),
+    scrollingTicker =
+      ticker &&
+      !videoTicker &&
+      (!mediaTicker || $("show-overlay").checked);
+  if (mediaTicker) {
+    drawMediaFrame(0);
+    if (scrollingTicker) {
+      rect(0, 0, 320, 170, "#03071155");
+      frames.push(pack());
+      rect(0, 0, 320, 170, "black");
+      photoWords(0);
+      frames.push(pack());
+    } else {
+      frames.push(pack());
+    }
+  } else if (videoTicker) {
+    for (let j = 0; j < clip.length; j++) {
+      render(
+        j,
+        Math.floor((j * Number($("speed").value)) / 8) % 320,
+      );
+      frames.push(pack());
+    }
   } else if (ticker) {
     let w = marquee()[1];
     for (let x = 0; x < w; x += 320) {
@@ -567,11 +829,7 @@ function send(slides) {
     }
   } else {
     let n =
-      mode == "Loops" ||
-      (mode == "Media" && clip.length) ||
-      $("motion").value != "Still"
-        ? 24
-        : 1;
+      mode == "Loops" || clip.length || $("motion").value != "Still" ? 24 : 1;
     for (let j = 0; j < n; j++) {
       render(j);
       frames.push(pack());
@@ -585,8 +843,8 @@ function send(slides) {
   );
   post(
     "/frame?color=565&" +
-      (ticker
-        ? (backdrop ? "overlay=1&" : "") +
+      (scrollingTicker
+        ? (mediaTicker ? "overlay=1&" : "") +
           "scroll=" +
           $("speed").value +
           "&reverse=" +
@@ -612,18 +870,33 @@ try {
   });
   selected = items.length - 1;
 } catch {}
-tab(location.hash == "#text" ? "Text" : "Loops");
+if (location.hash == "#loops") {
+  mode = "Text";
+  marqueeMode = "Text";
+  prefs2.motion = "Scroll";
+}
+renderEditor();
 shelf(false);
 render(0);
 let prev = -1;
 function animate(t) {
-  let tick = Math.floor(t / 125);
-  if (prev != tick || mode == "Loops") {
+  let tick = Math.floor(t / 125),
+    smoothMarquee =
+      activePrimary == "Marquee" &&
+      mode == "Text" &&
+      $("motion").value == "Scroll";
+  if (prev != tick || mode == "Loops" || smoothMarquee) {
     render(tick % 24);
     prev = tick;
   }
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
-if (!demo) $("state").textContent = "S3 · Wi-Fi";
-note(demo ? "Preview only · 320 × 170" : "Ready · 320 × 170");
+$("state").parentElement.title = demo
+  ? "Preview mode · Connect to Pocket Viewer Wi-Fi to send"
+  : "Connected to Pocket Viewer Wi-Fi";
+note(
+  demo
+    ? "Preview only · 320 × 170"
+    : "Ready · 320 × 170",
+);

@@ -15,16 +15,14 @@ static_assert(sizeof(pocketPassword)>=13 && sizeof(pocketPassword)<=64, "Set you
 
 Preferences prefs;
 bool serving=false;
-constexpr int W=170,H=320,dc=7,cs=6,rst=5,bl=38,dx=35,dy=0;
+constexpr int W=170,H=320,bl=38;
 #include "brightness.h"
-uint8_t buf[170*320];
+uint8_t buf[W*H];
 const char *screenMode="home";
 void homeScreen(){
   displayShowHome();
   screenMode="home";
 }
-unsigned long last=0;
-
 uint16_t *pendingFrames=nullptr,*playing=nullptr;
 size_t received=0;
 // The controller sends at most 24 RGB565 frames per design.
@@ -44,7 +42,6 @@ void upload(){
     memcpy((uint8_t*)pendingFrames+received,u.buf,u.currentSize);received+=u.currentSize;
   }else if(u.status==UPLOAD_FILE_ABORTED){free(pendingFrames);pendingFrames=nullptr;}
 }
-void showFrame();
 int scrollRate=0;
 bool reversedStrip=false,overlayText=false;
 void playStudio(){
@@ -89,7 +86,6 @@ void frame(){
 }
 void showFrame(){
   displayShowRgb332(buf);
-  last=millis();
 }
 
 void updateBrightnessFromWeb(int value) {
@@ -105,7 +101,7 @@ void setup(){
   prefs.begin("pocket-v1",false);
   brightness.begin();
   WiFi.persistent(false);WiFi.mode(WIFI_AP);
-  if(WiFi.softAP("Pocket Studio",pocketPassword))startServer();
+  if(WiFi.softAP("Pocket Viewer",pocketPassword))startServer();
 }
 void usb(){
   if(!Serial.available())return;

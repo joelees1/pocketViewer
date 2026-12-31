@@ -6,66 +6,100 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <title>Pocket Studio</title>
+    <title>Pocket Viewer</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header>
-      <h1>✦ Pocket Studio</h1>
+      <h1>✦ Pocket Viewer</h1>
       <span id="state">Preview</span>
     </header>
-    <div class="device"><canvas id="c" width="960" height="510"></canvas></div>
-    <div class="row">
-      <button id="save">＋ Save</button
-      ><button id="send">Send to display ↗</button>
-    </div>
-    <div id="msg" role="status"></div>
-    <nav id="tabs"></nav>
-    <section id="controls"></section>
-    <div class="row">
-      <label>Ink<input type="color" id="ink" value="#ffe8b0" /></label
-      ><label>Background<input type="color" id="bg" value="#211944" /></label
-      ><label
-        >Motion<select id="motion">
-          <option>Still</option>
-          <option>Float</option>
-          <option>Scroll</option>
-          <option>Blink</option>
-        </select></label
-      >
-    </div>
-    <section>
-      <small>My screens</small>
-      <div id="shelf"></div>
-      <p id="hint">Save designs here to make a slideshow.</p>
-      <div id="actions" hidden>
-        <div class="row">
-          <button id="play">Send slideshow</button
-          ><select id="delay" aria-label="Slide duration">
-            <option value="2000">2 seconds</option>
-            <option value="5000" selected>5 seconds</option>
-            <option value="15000">15 seconds</option>
-          </select>
-        </div>
-        <button id="remove">Remove selected</button>
+
+    <main class="workspace">
+      <div class="device" aria-label="Display preview">
+        <canvas id="c" width="960" height="510"></canvas>
       </div>
-    </section>
-    <details>
-      <summary>Display settings</summary>
-      <label><input id="flip" type="checkbox" /> Rotate output 180°</label
-      ><label
-        >Brightness<input
-          type="range"
-          id="light"
-          min="1"
-          max="16"
-          value="12" /></label
-      ><button id="homeBtn">Show connection screen</button>
-      <p>
-        USB port on the left. The board keeps playing until you send something
-        else or restart it. Restart shows the Wi-Fi name and address.
-      </p>
-    </details>
+
+      <section class="card preview-card" aria-label="Preview controls">
+        <div class="preview-actions">
+          <button id="send" class="button-primary" type="button">
+            <span>Send to display</span>
+            <img src="/assets/send.svg" alt="" />
+          </button>
+          <button id="save" class="button-secondary" type="button">
+            <img src="/assets/bookmark.svg" alt="" />
+            <span>Save</span>
+          </button>
+        </div>
+        <div id="msg" class="send-notice" role="status" aria-live="polite" hidden>
+          <img src="/assets/warning.svg" alt="" />
+          <div class="notice-copy">
+            <strong id="msg-title"></strong>
+            <span id="msg-detail"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card editor-card" aria-label="Content editor">
+        <nav id="tabs" class="primary-tabs" role="tablist" aria-label="Display mode"></nav>
+        <nav id="subtabs" class="secondary-tabs" role="tablist" aria-label="Marquee content"></nav>
+        <div id="controls"></div>
+      </section>
+
+      <section class="card screens-card" aria-labelledby="screens-title">
+        <div class="card-heading">
+          <h2 id="screens-title">My screens</h2>
+          <span id="saved-count" class="count-badge">0 saved</span>
+        </div>
+        <div id="empty-state" class="empty-state">
+          <span class="screens-icon" aria-hidden="true">
+            <img src="/assets/stacked-screens.svg" alt="" />
+          </span>
+          <div>
+            <strong>No saved screens yet</strong>
+            <p>Save designs here to make a slideshow.</p>
+          </div>
+        </div>
+        <div id="shelf"></div>
+        <div id="actions" hidden>
+          <div class="preview-actions">
+            <button id="play" class="button-primary" type="button">Send slideshow</button>
+            <label class="field slide-duration">
+              <span class="visually-hidden">Slide duration</span>
+              <select id="delay" aria-label="Slide duration">
+                <option value="2000">2 seconds</option>
+                <option value="5000" selected>5 seconds</option>
+                <option value="15000">15 seconds</option>
+              </select>
+            </label>
+          </div>
+          <button id="remove" class="button-secondary remove-button" type="button">Remove selected</button>
+        </div>
+      </section>
+
+      <details class="card settings-card">
+        <summary>
+          <span class="settings-icon" aria-hidden="true">
+            <img src="/assets/sliders.svg" alt="" />
+          </span>
+          <span class="settings-title">Display settings</span>
+          <img class="settings-chevron" src="/assets/expand.svg" alt="" />
+        </summary>
+        <div class="settings-content">
+          <label class="check-field"><input id="flip" type="checkbox" /> Rotate output 180°</label>
+          <label class="field">
+            <span>Brightness</span>
+            <input type="range" id="light" min="1" max="16" value="12" />
+          </label>
+          <button id="homeBtn" class="button-secondary" type="button">Show connection screen</button>
+          <p>
+            USB port on the left. The board keeps playing until you send something
+            else or restart it. Restart shows the Wi-Fi name and address.
+          </p>
+        </div>
+      </details>
+    </main>
+
     <script src="/config.js"></script>
     <script defer src="/app.js"></script>
   </body>

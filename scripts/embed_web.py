@@ -1,5 +1,6 @@
 Import("env")
 
+import base64
 from pathlib import Path
 import re
 
@@ -15,6 +16,19 @@ styles = (data / "style.css").read_text(encoding="utf-8")
 script = (data / "app.js").read_text(encoding="utf-8")
 config = (data / "config.js").read_text(encoding="utf-8")
 
+asset_references = set(
+    re.findall(r"/assets/([A-Za-z0-9._-]+)", html + styles + script)
+)
+for asset_name in asset_references:
+    asset_path = data / "assets" / asset_name
+    if not asset_path.is_file():
+        raise RuntimeError(f"Web UI asset is missing: {asset_path}")
+    encoded = base64.b64encode(asset_path.read_bytes()).decode("ascii")
+    data_uri = f"data:image/svg+xml;base64,{encoded}"
+    html = html.replace(f"/assets/{asset_name}", data_uri)
+    styles = styles.replace(f"/assets/{asset_name}", data_uri)
+    script = script.replace(f"/assets/{asset_name}", data_uri)
+
 html, stylesheet_count = re.subn(
     r"""<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["']/style\.css["'])[^>]*>""",
     lambda _: f"<style>\n{styles}\n</style>",
@@ -29,6 +43,8 @@ html, scripts_count = re.subn(
 )
 if stylesheet_count != 1 or scripts_count != 1:
     raise RuntimeError("UI asset references in data/index.html do not match the embed script.")
+if re.search(r"/assets/[A-Za-z0-9._-]+", html + styles + script):
+    raise RuntimeError("A web UI asset reference was not embedded.")
 
 generated = f'const char page[] PROGMEM=R"STUDIO(\n{html}\n)STUDIO";\n'
 (generated_dir / "page.h").write_text(generated, encoding="utf-8")
