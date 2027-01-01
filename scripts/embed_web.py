@@ -1,6 +1,7 @@
 Import("env")
 
 import base64
+import mimetypes
 from pathlib import Path
 import re
 
@@ -24,7 +25,11 @@ for asset_name in asset_references:
     if not asset_path.is_file():
         raise RuntimeError(f"Web UI asset is missing: {asset_path}")
     encoded = base64.b64encode(asset_path.read_bytes()).decode("ascii")
-    data_uri = f"data:image/svg+xml;base64,{encoded}"
+    mime_type = {
+        ".woff2": "font/woff2",
+    }.get(asset_path.suffix, mimetypes.guess_type(asset_path.name)[0])
+    mime_type = mime_type or "application/octet-stream"
+    data_uri = f"data:{mime_type};base64,{encoded}"
     html = html.replace(f"/assets/{asset_name}", data_uri)
     styles = styles.replace(f"/assets/{asset_name}", data_uri)
     script = script.replace(f"/assets/{asset_name}", data_uri)

@@ -37,7 +37,7 @@ let mode = "Text",
   items = [],
   busy = false,
   loading = false;
-const primaryModes = ["Marquee", "Bounce", "Saved"];
+const primaryModes = ["Marquee", "Bounce", "Krillion", "Saved"];
 const contentModes = [
   ["Text", "Text"],
   ["Draw", "Draw"],
@@ -54,6 +54,27 @@ function persistPreference(id, value) {
   } catch {}
 }
 function editorSections() {
+  if (activePrimary == "Krillion") {
+    return `
+      <section class="editor-section">
+        <h2>Result</h2>
+        <div class="field-grid">
+          <label class="field">
+            <span>Dive #</span>
+            <input id="krillion-dive" type="number" min="1" max="999999" step="1" inputmode="numeric" aria-label="Dive number" />
+          </label>
+          <label class="field">
+            <span>Points</span>
+            <input id="krillion-points" type="number" min="0" max="701" step="5" inputmode="numeric" aria-label="Points" />
+          </label>
+          <label class="field">
+            <span>Better than %</span>
+            <input id="krillion-percent" type="number" min="0" max="100" step="1" inputmode="numeric" aria-label="Better than percentage" />
+          </label>
+        </div>
+      </section>`;
+  }
+
   let message = "";
   if (activePrimary == "Marquee" && mode == "Text") {
     message = `
@@ -115,7 +136,8 @@ function editorSections() {
         <p class="helper-text">Draw directly on the display preview.</p>
       </section>`;
   } else if (activePrimary == "Saved") {
-    message = '<p class="helper-text">Choose a saved screen below or save the current design.</p>';
+    message =
+      '<p class="helper-text">Choose a saved screen below or save the current design.</p>';
   }
 
   let mediaSection = "";
@@ -281,6 +303,9 @@ function selectPrimary(name) {
   } else if (name == "Bounce") {
     mode = "Loops";
     theme = "Bounce";
+  } else if (name == "Krillion") {
+    mode = "Krillion";
+    theme = "Krillion";
   } else {
     mode = "Saved";
   }
@@ -299,6 +324,27 @@ function selectContentMode(name) {
   render(0);
 }
 function wireEditorControls() {
+  for (let [id, preference, fallback, min, max] of [
+    ["krillion-dive", "krillionDive", "1", 1, 999999],
+    ["krillion-points", "krillionPoints", "0", 0, 999999],
+    ["krillion-percent", "krillionPercent", "0", 0, 100],
+  ]) {
+    let element = $(id);
+    if (!element) continue;
+    element.value = prefs2[preference] ?? fallback;
+    element.oninput = () => {
+      if (element.value !== "") {
+        const value = Number(element.value);
+        if (Number.isFinite(value))
+          element.value = String(
+            Math.min(max, Math.max(min, Math.floor(value))),
+          );
+      }
+      persistPreference(preference, element.value);
+      render(0);
+    };
+  }
+
   const defaults = {
     speed: "80",
     words: prefs2.say ?? "ask",
@@ -535,6 +581,175 @@ function scene(i, textOffset, animationTime = performance.now()) {
   }
 }
 
+const krillionArtwork = {};
+const krillionFrameDelay = 200;
+const krillionAnimationDuration = 24 * krillionFrameDelay;
+for (const [name, source] of [
+  ["water", "/assets/water-bg.webp"],
+  ["logo", "/assets/krillion-logo.png"],
+]) {
+  const image = new Image();
+  image.onload = () => {
+    if (activePrimary == "Krillion") render(0);
+  };
+  image.onerror = () => note(`Could not load Krillion artwork: ${name}.`);
+  image.src = source;
+  krillionArtwork[name] = image;
+}
+
+function drawKrillionText(text, x, y, maxWidth = Infinity) {
+  const align = g.textAlign,
+    fontSize = Number(g.font.match(/(\d+(?:\.\d+)?)px/)?.[1]) || 0,
+    spacing = fontSize * 0.14,
+    glyphs = Array.from(text),
+    widths = glyphs.map((glyph) => g.measureText(glyph).width),
+    width =
+      widths.reduce((total, glyphWidth) => total + glyphWidth, 0) +
+      spacing * Math.max(0, glyphs.length - 1),
+    scale = Math.min(1, maxWidth / width);
+  let cursor = align == "center" ? -width / 2 : align == "right" ? -width : 0;
+
+  g.save();
+  g.translate(x, y);
+  g.scale(scale, 1);
+  g.textAlign = "left";
+  glyphs.forEach((glyph, index) => {
+    g.fillText(glyph, cursor, 0);
+    cursor += widths[index] + spacing;
+  });
+  g.restore();
+}
+
+function drawKrillion(animationTime) {
+  const navy = "#04182a",
+    cyan = "#4de3ff",
+    muted = "#7d93b8",
+    red = "#ff5d8f",
+    phase = (animationTime * Math.PI * 2) / krillionAnimationDuration,
+    bob = Math.sin(phase) * 5,
+    tilt = (Math.sin(phase) * 10 * Math.PI) / 180,
+    dive = Math.max(1, Math.floor(Number($("krillion-dive").value) || 0)),
+    points = Math.max(0, Math.floor(Number($("krillion-points").value) || 0)),
+    percentile = Math.max(
+      0,
+      Math.min(100, Math.floor(Number($("krillion-percent").value) || 0)),
+    );
+
+  const water = krillionArtwork.water;
+  if (water?.naturalWidth)
+    place(g, water, water.width, water.height, true, 0.5, 0.5);
+  else rect(0, 0, 320, 170, navy);
+  rect(0, 0, 320, 170, "rgba(4, 24, 42, 0.38)");
+  g.save();
+  g.imageSmoothingEnabled = false;
+  const drawKrill = (x, y, size) => {
+    if (!krillionArtwork.logo?.naturalWidth) return;
+    g.save();
+    g.translate(x + size / 2, y + size / 2 + bob);
+    g.rotate(tilt);
+    g.drawImage(krillionArtwork.logo, -size / 2, -size / 2, size, size);
+    g.restore();
+  };
+  drawKrill(280, 30, 40);
+  g.restore();
+
+  g.textBaseline = "middle";
+  g.textAlign = "left";
+  g.font = '400 22px "VT323", monospace';
+  g.fillStyle = "#ff5d8f";
+  drawKrillionText("KRILLION", 15, 20);
+  g.fillStyle = "#4de3ffd9";
+  drawKrillionText("KRILLION", 19, 16);
+  g.fillStyle = "#fff";
+  drawKrillionText("KRILLION", 17, 18);
+
+  g.textAlign = "right";
+  g.font = '400 13px "VT323", monospace';
+  g.fillStyle = muted;
+  drawKrillionText(`DIVE #${dive} COMPLETE`, 303, 18, 140);
+
+  g.textAlign = "left";
+  g.font = '400 70px "VT323", monospace';
+  g.fillStyle = "#e8f1ff";
+  g.fillText(String(points), 17, 67, 116);
+  g.font = '400 16px "VT323", monospace';
+  g.fillStyle = cyan;
+  g.fillText(`-${(points * 10).toLocaleString("en-US")}m`, 20, 98);
+
+  const start = 145,
+    end = 302,
+    baseline = 106,
+    center = 216,
+    spread = 20,
+    peak = 40,
+    quantiles = [
+      [0, -3],
+      [10, -1.2816],
+      [25, -0.6745],
+      [50, 0],
+      [75, 0.6745],
+      [90, 1.2816],
+      [100, 3],
+    ],
+    curveY = (x) =>
+      baseline - peak * Math.exp(-0.5 * Math.pow((x - center) / spread, 2)),
+    upperIndex = quantiles.findIndex(([value]) => value >= percentile),
+    upper = quantiles[Math.max(1, upperIndex)],
+    lower = quantiles[Math.max(0, upperIndex - 1)],
+    quantile =
+      lower[1] +
+      ((percentile - lower[0]) * (upper[1] - lower[1])) / (upper[0] - lower[0]),
+    marker = Math.max(start, Math.min(end, center + quantile * spread));
+
+  g.strokeStyle = muted;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(start, baseline);
+  g.lineTo(end, baseline);
+  g.stroke();
+  for (let step = 0; step < 8; step++) {
+    const x = Math.round(start + ((end - start) * step) / 7);
+    g.beginPath();
+    g.moveTo(x, baseline);
+    g.lineTo(x, baseline + 4);
+    g.stroke();
+  }
+
+  g.strokeStyle = cyan;
+  g.lineWidth = 2;
+  g.beginPath();
+  for (let x = start; x <= end; x++) {
+    if (x == start) g.moveTo(x, curveY(x));
+    else g.lineTo(x, curveY(x));
+  }
+  g.stroke();
+
+  g.strokeStyle = red;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(marker, curveY(marker));
+  g.lineTo(marker, baseline);
+  g.stroke();
+  g.fillStyle = red;
+  g.beginPath();
+  g.arc(marker, curveY(marker), 3, 0, Math.PI * 2);
+  g.fill();
+
+  g.textAlign = "center";
+  g.font = '400 16px "VT323", monospace';
+  g.fillStyle = red;
+  g.fillText("YOU", marker, 119);
+  g.textAlign = "left";
+  g.font = '400 14px "VT323", monospace';
+  g.fillStyle = cyan;
+  drawKrillionText(
+    `BETTER THAN ${percentile}% OF TODAY'S PLAYERS`,
+    17,
+    151,
+    286,
+  );
+}
+
 function place(ctx, img, w, h, fill, x, y) {
   let s = (fill ? Math.max : Math.min)(320 / w, 170 / h);
   ctx.drawImage(img, (320 - w * s) * x, (170 - h * s) * y, w * s, h * s);
@@ -681,6 +896,11 @@ function drawText(withShadow = false) {
   g.restore();
 }
 function render(i, textOffset, animationTime = performance.now()) {
+  if (activePrimary == "Krillion") {
+    drawKrillion(animationTime);
+    return;
+  }
+
   let a = (animationTime % 3000) * (Math.PI / 1500),
     ink = $("ink")?.value ?? "#ffe7b0",
     bg = $("bg")?.value ?? "#3822a4",
@@ -697,11 +917,7 @@ function render(i, textOffset, animationTime = performance.now()) {
     g.restore();
     return;
   }
-  if (
-    activePrimary == "Marquee" &&
-    mode != "Saved" &&
-    hasMedia
-  )
+  if (activePrimary == "Marquee" && mode != "Saved" && hasMedia)
     drawMediaFrame(i);
   g.fillStyle = ink;
   g.save();
@@ -755,10 +971,7 @@ function shelf(write = true) {
     }
 }
 function ready() {
-  if (
-    loading ||
-    (mode == "Saved" && !items[selected])
-  ) {
+  if (loading || (mode == "Saved" && !items[selected])) {
     note("Choose a screen or wait for media to load.");
     return false;
   }
@@ -830,6 +1043,8 @@ function send(slides) {
   let frames = [],
     bounce = !slides && activePrimary == "Bounce",
     bounceDuration = Number($("bounce-speed")?.value) || 3000,
+    krillionAnimation = !slides && mode == "Krillion",
+    animationStart = performance.now(),
     ticker =
       !slides &&
       activePrimary == "Marquee" &&
@@ -839,9 +1054,7 @@ function send(slides) {
     mediaTicker = ticker && Boolean(photo),
     videoTicker = ticker && !photo && Boolean(clip.length),
     scrollingTicker =
-      ticker &&
-      !videoTicker &&
-      (!mediaTicker || $("show-overlay").checked);
+      ticker && !videoTicker && (!mediaTicker || $("show-overlay").checked);
   if (bounce) {
     render(6, undefined, bounceDuration / 4);
     frames.push(pack(true));
@@ -858,10 +1071,7 @@ function send(slides) {
     }
   } else if (videoTicker) {
     for (let j = 0; j < clip.length; j++) {
-      render(
-        j,
-        Math.floor((j * Number($("speed").value)) / 8) % 320,
-      );
+      render(j, Math.floor((j * Number($("speed").value)) / 8) % 320);
       frames.push(pack());
     }
   } else if (ticker) {
@@ -877,10 +1087,17 @@ function send(slides) {
       frames.push(pack());
     }
   } else {
-    let n =
-      mode == "Loops" || clip.length || $("motion").value != "Still" ? 24 : 1;
+    let n = krillionAnimation
+      ? 24
+      : mode == "Loops" || clip.length || $("motion").value != "Still"
+        ? 24
+        : 1;
     for (let j = 0; j < n; j++) {
-      render(j);
+      render(
+        j,
+        undefined,
+        krillionAnimation ? animationStart + j * krillionFrameDelay : undefined,
+      );
       frames.push(pack());
     }
   }
@@ -903,7 +1120,13 @@ function send(slides) {
           ? "bounce=1&flip=" + Number($("flip").checked) + "&"
           : "") +
       "ms=" +
-      (slides ? $("delay").value : bounce ? bounceDuration : 125),
+      (slides
+        ? $("delay").value
+        : bounce
+          ? bounceDuration
+          : krillionAnimation
+            ? krillionFrameDelay
+            : 125),
     data,
     "Playing on your LILYGO · You can lock your phone",
   );
@@ -943,11 +1166,13 @@ function animate(t) {
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
+document.fonts
+  .load('400 22px "VT323"')
+  .then(() => {
+    if (activePrimary == "Krillion") render(0);
+  })
+  .catch(() => note("Could not load the Krillion font."));
 $("state").parentElement.title = demo
   ? "Preview mode · Connect to Pocket Viewer Wi-Fi to send"
   : "Connected to Pocket Viewer Wi-Fi";
-note(
-  demo
-    ? "Preview only · 320 × 170"
-    : "Ready · 320 × 170",
-);
+note(demo ? "Preview only · 320 × 170" : "Ready · 320 × 170");
