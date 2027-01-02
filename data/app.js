@@ -27,8 +27,8 @@ const canvas = () => {
   a.getContext("2d").scale(3, 3);
   return a;
 };
-let mode = "Text",
-  activePrimary = "Marquee",
+let mode = "Krillion",
+  activePrimary = "Krillion",
   marqueeMode = "Text",
   photo = null,
   clip = [],
@@ -37,7 +37,7 @@ let mode = "Text",
   items = [],
   busy = false,
   loading = false;
-const primaryModes = ["Marquee", "Bounce", "Krillion", "Saved"];
+const primaryModes = ["Krillion", "Marquee", "Bounce", "Saved"];
 const contentModes = [
   ["Text", "Text"],
   ["Draw", "Draw"],
@@ -101,6 +101,7 @@ function editorSections() {
               <option value="system-ui">System</option>
               <option value="monospace">Monospace</option>
               <option value="serif">Serif</option>
+              <option value="VT323">Krillion</option>
             </select>
           </label>
         </div>
@@ -189,6 +190,7 @@ function editorSections() {
                     <option value="system-ui">System</option>
                     <option value="monospace">Monospace</option>
                     <option value="serif">Serif</option>
+                    <option value="VT323">Krillion</option>
                   </select>
                 </label>
               </div>`
@@ -582,11 +584,11 @@ function scene(i, textOffset, animationTime = performance.now()) {
 }
 
 const krillionArtwork = {};
-const krillionFrameDelay = 200;
-const krillionAnimationDuration = 24 * krillionFrameDelay;
+const frameDelay = 80;
 for (const [name, source] of [
   ["water", "/assets/water-bg.webp"],
   ["logo", "/assets/krillion-logo.png"],
+  ["bubble", "/assets/bubble.svg"],
 ]) {
   const image = new Image();
   image.onload = () => {
@@ -620,12 +622,12 @@ function drawKrillionText(text, x, y, maxWidth = Infinity) {
   g.restore();
 }
 
-function drawKrillion(animationTime) {
+function drawKrillion(frameIndex) {
   const navy = "#04182a",
     cyan = "#4de3ff",
     muted = "#7d93b8",
     red = "#ff5d8f",
-    phase = (animationTime * Math.PI * 2) / krillionAnimationDuration,
+    phase = ((frameIndex % 24) * Math.PI * 2) / 24,
     bob = Math.sin(phase) * 5,
     tilt = (Math.sin(phase) * 10 * Math.PI) / 180,
     dive = Math.max(1, Math.floor(Number($("krillion-dive").value) || 0)),
@@ -640,8 +642,6 @@ function drawKrillion(animationTime) {
     place(g, water, water.width, water.height, true, 0.5, 0.5);
   else rect(0, 0, 320, 170, navy);
   rect(0, 0, 320, 170, "rgba(4, 24, 42, 0.38)");
-  g.save();
-  g.imageSmoothingEnabled = false;
   const drawKrill = (x, y, size) => {
     if (!krillionArtwork.logo?.naturalWidth) return;
     g.save();
@@ -650,8 +650,6 @@ function drawKrillion(animationTime) {
     g.drawImage(krillionArtwork.logo, -size / 2, -size / 2, size, size);
     g.restore();
   };
-  drawKrill(280, 30, 40);
-  g.restore();
 
   g.textBaseline = "middle";
   g.textAlign = "left";
@@ -701,6 +699,44 @@ function drawKrillion(animationTime) {
       ((percentile - lower[0]) * (upper[1] - lower[1])) / (upper[0] - lower[0]),
     marker = Math.max(start, Math.min(end, center + quantile * spread));
 
+  const traceBellArea = () => {
+    g.beginPath();
+    g.moveTo(start, baseline);
+    for (let x = start; x <= end; x++) g.lineTo(x, curveY(x));
+    g.lineTo(end, baseline);
+    g.closePath();
+  };
+  const backgroundFill = g.createLinearGradient(
+    start,
+    baseline - peak,
+    end,
+    baseline,
+  );
+  backgroundFill.addColorStop(0, "rgba(77, 227, 255, 0.02)");
+  backgroundFill.addColorStop(0.5, "rgba(77, 227, 255, 0.12)");
+  backgroundFill.addColorStop(1, "rgba(77, 227, 255, 0.02)");
+  traceBellArea();
+  g.fillStyle = backgroundFill;
+  g.fill();
+
+  g.save();
+  g.beginPath();
+  g.rect(start, baseline - peak - 2, marker - start, peak + 6);
+  g.clip();
+  const scoreFill = g.createLinearGradient(
+    start,
+    baseline - peak,
+    marker,
+    baseline,
+  );
+  scoreFill.addColorStop(0, "rgba(77, 227, 255, 0.1)");
+  scoreFill.addColorStop(0.5, "rgba(77, 227, 255, 0.4)");
+  scoreFill.addColorStop(1, "rgba(77, 227, 255, 0.18)");
+  traceBellArea();
+  g.fillStyle = scoreFill;
+  g.fill();
+  g.restore();
+
   g.strokeStyle = muted;
   g.lineWidth = 1;
   g.beginPath();
@@ -748,6 +784,24 @@ function drawKrillion(animationTime) {
     151,
     286,
   );
+
+  g.fillStyle = "rgba(0, 0, 0, 0.08)";
+  for (let y = 0; y < 170; y += 3) g.fillRect(0, y, 320, 1);
+  g.save();
+  g.imageSmoothingEnabled = false;
+  drawKrill(280, 30, 40);
+  g.restore();
+
+  const bubble = krillionArtwork.bubble;
+  if (bubble?.naturalWidth) {
+    const progress = (frameIndex % frameCount) / frameCount,
+      x = 293 - 10 * Math.sin((progress * Math.PI) / 2),
+      y = 50 + bob - 60 * progress,
+      size = 8;
+    g.save();
+    g.drawImage(bubble, x - size / 2, y - size / 2, size, size);
+    g.restore();
+  }
 }
 
 function place(ctx, img, w, h, fill, x, y) {
@@ -897,14 +951,14 @@ function drawText(withShadow = false) {
 }
 function render(i, textOffset, animationTime = performance.now()) {
   if (activePrimary == "Krillion") {
-    drawKrillion(animationTime);
+    drawKrillion(Math.floor(animationTime / frameDelay));
     return;
   }
 
   let a = (animationTime % 3000) * (Math.PI / 1500),
     ink = $("ink")?.value ?? "#ffe7b0",
     bg = $("bg")?.value ?? "#3822a4",
-    m = $("motion")?.value ?? "Still",
+    m = $("motion")?.value ?? "Scroll",
     hasMedia = Boolean(photo || clip.length);
   g.fillStyle = bg;
   g.fillRect(0, 0, 320, 170);
@@ -1006,9 +1060,9 @@ function pack(mask = false) {
     let red = p[j],
       green = p[j + 1],
       blue = p[j + 2];
-    if (mask) red = green = blue = Math.max(red, green, blue);
-    out[flip ? 54399 - d : d] =
-      ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3);
+    out[flip ? 54399 - d : d] = mask
+      ? (Math.max(red, green, blue) >> 3) << 11
+      : ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3);
   }
   return out;
 }
@@ -1044,7 +1098,7 @@ function send(slides) {
     bounce = !slides && activePrimary == "Bounce",
     bounceDuration = Number($("bounce-speed")?.value) || 3000,
     krillionAnimation = !slides && mode == "Krillion",
-    animationStart = performance.now(),
+    animationStart = Math.floor(performance.now() / frameDelay) * frameDelay,
     ticker =
       !slides &&
       activePrimary == "Marquee" &&
@@ -1096,7 +1150,7 @@ function send(slides) {
       render(
         j,
         undefined,
-        krillionAnimation ? animationStart + j * krillionFrameDelay : undefined,
+        animationStart + j * frameDelay,
       );
       frames.push(pack());
     }
@@ -1124,11 +1178,9 @@ function send(slides) {
         ? $("delay").value
         : bounce
           ? bounceDuration
-          : krillionAnimation
-            ? krillionFrameDelay
-            : 125),
+          : frameDelay),
     data,
-    "Playing on your LILYGO · You can lock your phone",
+    "Playing on device",
   );
 }
 $("send").onclick = () => send(false);
@@ -1153,15 +1205,22 @@ renderEditor();
 shelf(false);
 render(0);
 let prev = -1;
+let previousKrillionFrame = -1;
 function animate(t) {
-  let tick = Math.floor(t / 125),
-    smoothMotion =
-      activePrimary == "Marquee" &&
-      mode != "Saved" &&
-      ["Scroll", "Float"].includes($("motion").value);
-  if (prev != tick || mode == "Loops" || smoothMotion) {
-    render(tick % 24, undefined, t);
-    prev = tick;
+  if (activePrimary == "Krillion") {
+    let frame = Math.floor(t / frameDelay);
+    if (frame != previousKrillionFrame) {
+      drawKrillion(frame);
+      previousKrillionFrame = frame;
+    }
+    prev = -1;
+  } else {
+    previousKrillionFrame = -1;
+    let tick = Math.floor(t / frameDelay);
+    if (prev != tick || mode == "Loops") {
+      render(tick % 24, undefined, mode == "Loops" ? t : tick * frameDelay);
+      prev = tick;
+    }
   }
   requestAnimationFrame(animate);
 }
